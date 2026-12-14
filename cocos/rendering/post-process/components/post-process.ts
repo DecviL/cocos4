@@ -1,6 +1,7 @@
 import { EDITOR } from 'internal:constants';
 import { property, serializable } from '../../../core/data/class-decorator';
 import { ccclass, disallowMultiple, executeInEditMode, help, range, slide, tooltip } from '../../../core/data/decorators';
+import { getClassId } from '../../../core/utils/js-typed';
 import { Component } from '../../../scene-graph';
 import { PostProcessSetting } from './post-process-setting';
 
@@ -54,7 +55,21 @@ export class PostProcess extends Component {
     }
 
     getSetting (ctor: typeof PostProcessSetting): PostProcessSetting | undefined {
-        return this.settings.get(ctor);
+        const setting = this.settings.get(ctor);
+        if (setting || !EDITOR) {
+            return setting;
+        }
+
+        // Editor script reloads can leave a live setting with an older constructor.
+        const classId = getClassId(ctor, false);
+        if (classId) {
+            for (const [registered, entry] of this.settings) {
+                if (getClassId(registered, false) === classId) {
+                    return entry;
+                }
+            }
+        }
+        return undefined;
     }
 
     onEnable (): void {

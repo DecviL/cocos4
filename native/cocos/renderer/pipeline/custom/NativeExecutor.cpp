@@ -769,14 +769,10 @@ struct RenderGraphVisitor : boost::dfs_visitor<> {
         if (!pso) {
             return;
         }
+        // Upload material uniforms set by the pipeline before drawing the fullscreen quad.
+        pass.update();
         // execution
         ctx.cmdBuff->bindPipelineState(pso);
-        {
-            // Try updating material descriptor set
-            auto* materialDescriptorSet = pass.getDescriptorSet();
-            CC_EXPECTS(materialDescriptorSet);
-            materialDescriptorSet->update();
-        }
         ctx.cmdBuff->bindDescriptorSet(
             static_cast<uint32_t>(pipeline::SetIndex::MATERIAL), pass.getDescriptorSet());
         ctx.cmdBuff->bindInputAssembler(ctx.context.fullscreenQuad.quadIA.get());
