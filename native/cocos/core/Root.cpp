@@ -44,6 +44,7 @@
 #include "renderer/pipeline/custom/NativePipelineTypes.h"
 #include "renderer/pipeline/custom/RenderInterfaceTypes.h"
 #include "renderer/pipeline/deferred/DeferredPipeline.h"
+#include "renderer/pipeline/deferred/DeferredPipelineSceneData.h"
 #include "renderer/pipeline/forward/ForwardPipeline.h"
 #include "scene/Camera.h"
 #include "scene/DirectionalLight.h"
@@ -354,9 +355,39 @@ bool Root::setRenderPipeline(pipeline::RenderPipeline *rppl /* = nullptr*/) {
     return true;
 }
 
+void Root::selectRenderScene(scene::RenderScene *scene) {
+    if (!_pipelineRuntime || _selectedScene == scene) return;
+    if (scene && !_scenePipelines.count(scene) && std::find(_scenes.begin(), _scenes.end(), scene) == _scenes.end()) return;
+    auto *custom = dynamic_cast<render::NativePipeline *>(_pipelineRuntime.get());
+    auto &data = custom ? custom->pipelineSceneData : _pipeline->_pipelineSceneData;
+    auto &macros = custom ? custom->macros : _pipeline->_macros;
+    // Keep the default environment alive for ordinary cameras and after the
+    // last editor scene closes. Swap the macro table along with the resources.
+    auto &previous = _scenePipelines[_selectedScene];
+    previous.data = data;
+    previous.macros.swap(macros);
+    auto &next = _scenePipelines[scene];
+    const bool initialize = !next.data;
+    if (initialize) {
+        const auto &defaults = _scenePipelines.at(nullptr);
+        next.data = _useDeferredPipeline ? ccnew pipeline::DeferredPipelineSceneData() : ccnew pipeline::PipelineSceneData();
+        next.data->setHDR(defaults.data->isHDR());
+        next.data->setCSMSupported(defaults.data->getCSMSupported());
+        next.data->setShadingScale(defaults.data->getShadingScale());
+        next.macros = defaults.macros;
+    }
+    _selectedScene = scene;
+    data = next.data;
+    macros.swap(next.macros);
+    if (initialize) data->activate(_device);
+    data->getSkybox()->updateGlobalBinding();
+}
+
 void Root::onGlobalPipelineStateChanged() {
     for (const auto &scene : _scenes) {
-        scene->onGlobalPipelineStateChanged();
+        if (_scenePipelines.empty() || scene.get() == _selectedScene || (!_selectedScene && !_scenePipelines.count(scene.get()))) {
+            scene->onGlobalPipelineStateChanged();
+        }
     }
 
     if (_pipelineRuntime->getPipelineSceneData()->getSkybox()->isEnabled()) {
@@ -409,9 +440,14 @@ void Root::frameMoveProcess(bool isNeedUpdateScene, int32_t totalFrames) {
         }
 
         if (isNeedUpdateScene) {
+            auto *selected = _selectedScene;
             for (const auto &scene : _scenes) {
+                if (!_scenePipelines.empty()) {
+                    selectRenderScene(_scenePipelines.count(scene.get()) ? scene.get() : nullptr);
+                }
                 scene->update(stamp);
             }
+            selectRenderScene(selected);
         }
 
         CC_PROFILER_UPDATE;
@@ -438,7 +474,7 @@ void Root::frameMoveEnd() {
     #endif
 
         emit<BeforeRender>();
-        _pipelineRuntime->render(_cameraList);
+        renderSceneCameras();
         emit<AfterRender>();
 #endif
         _device->present();
@@ -448,6 +484,37 @@ void Root::frameMoveEnd() {
     if (_batcher != nullptr) {
         _batcher->reset();
     }
+}
+
+void Root::renderSceneCameras() {
+    if (_scenePipelines.empty()) {
+        _pipelineRuntime->render(_cameraList);
+        return;
+    }
+    // Keep the priority order of the scene camera and its overlays. Invoke
+    // each environment once, in the order of its first camera in this frame.
+    auto *selected = _selectedScene;
+    ccstd::vector<scene::Camera *> all;
+    all.swap(_cameraList);
+    for (auto *camera : all) {
+        auto *scene = camera->getScene();
+        auto *context = _scenePipelines.count(scene) ? scene : nullptr;
+        _scenePipelines.at(context).cameras.emplace_back(camera);
+    }
+    for (auto *camera : all) {
+        auto *scene = camera->getScene();
+        auto *context = _scenePipelines.count(scene) ? scene : nullptr;
+        auto &cameras = _scenePipelines.at(context).cameras;
+        if (cameras.empty()) continue;
+        selectRenderScene(context);
+        // Custom pipeline builders query Root.cameraList through JSB.
+        _cameraList.swap(cameras);
+        _pipelineRuntime->render(_cameraList);
+        _cameraList.swap(cameras);
+        cameras.clear();
+    }
+    _cameraList.swap(all);
+    selectRenderScene(selected);
 }
 
 void Root::frameMove(float deltaTime, int32_t totalFrames) { // NOLINT
@@ -515,7 +582,14 @@ scene::RenderScene *Root::createScene(const scene::IRenderSceneInfo &info) {
 void Root::destroyScene(scene::RenderScene *scene) {
     auto it = std::find(_scenes.begin(), _scenes.end(), scene);
     if (it != _scenes.end()) {
+        if (scene == _selectedScene) selectRenderScene(nullptr);
         CC_SAFE_DESTROY(*it);
+        auto context = _scenePipelines.find(scene);
+        if (context != _scenePipelines.end()) {
+            context->second.data->destroy();
+            _scenePipelines.erase(context);
+            if (_scenePipelines.size() == 1) _scenePipelines.clear();
+        }
         _scenes.erase(it);
     }
 }
@@ -557,9 +631,14 @@ scene::Camera *Root::createCamera() const {
 }
 
 void Root::destroyScenes() {
+    selectRenderScene(nullptr);
     for (const auto &scene : _scenes) {
         CC_SAFE_DESTROY(scene);
     }
+    for (auto &entry : _scenePipelines) {
+        if (entry.first) entry.second.data->destroy();
+    }
+    _scenePipelines.clear();
     _scenes.clear();
 }
 

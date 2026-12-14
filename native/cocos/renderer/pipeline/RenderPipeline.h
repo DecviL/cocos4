@@ -37,6 +37,7 @@
 #include <memory>
 
 namespace cc {
+class Root;
 namespace gfx {
 class CommandBuffer;
 class DescriptorSet;
@@ -230,6 +231,7 @@ protected:
     // manage memory manually
     PipelineUBO *_pipelineUBO{nullptr};
     IntrusivePtr<scene::Model> _profiler;
+    friend class cc::Root;
     IntrusivePtr<PipelineSceneData> _pipelineSceneData;
 
 #if CC_USE_GEOMETRY_RENDERER

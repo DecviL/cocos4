@@ -30,11 +30,12 @@
 namespace cc {
 namespace scene {
 
-void FogInfo::setEnabled(bool val) const {
+void FogInfo::setEnabled(bool val) {
     if (_isEnabled == val) {
         return;
     }
 
+    _isEnabled = val;
     if (_resource != nullptr) {
         _resource->setEnabled(val);
         if (val) {

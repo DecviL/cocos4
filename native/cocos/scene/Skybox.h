@@ -298,9 +298,11 @@ public:
 
     TextureCube *getReflectionMap() const;
 
+    // Restore this environment after another scene used the global descriptor set.
+    void updateGlobalBinding();
+
 private:
     void updatePipeline() const;
-    void updateGlobalBinding();
     void updateSubModes() const;
 
     IntrusivePtr<TextureCube> _envmapLDR;

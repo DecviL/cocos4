@@ -228,6 +228,9 @@ public:
      */
     inline render::PipelineRuntime *getPipeline() const { return _pipelineRuntime.get(); }
 
+    // Opt in for editor scenes that share a device but have independent environments.
+    void selectRenderScene(scene::RenderScene *scene);
+
     /**
      * @zh
      * 自定义渲染管线
@@ -302,6 +305,7 @@ private:
     void frameMoveBegin();
     void frameMoveProcess(bool isNeedUpdateScene, int32_t totalFrames);
     void frameMoveEnd();
+    void renderSceneCameras();
     void doXRFrameMove(int32_t totalFrames);
     void addWindowEventListener();
     void removeWindowEventListener();
@@ -317,6 +321,13 @@ private:
     std::unique_ptr<render::PipelineRuntime> _pipelineRuntime;
     //    IntrusivePtr<DataPoolManager>                  _dataPoolMgr;
     ccstd::vector<IntrusivePtr<scene::RenderScene>> _scenes;
+    struct ScenePipeline {
+        IntrusivePtr<pipeline::PipelineSceneData> data;
+        MacroRecord macros;
+        ccstd::vector<scene::Camera *> cameras;
+    };
+    ccstd::unordered_map<scene::RenderScene *, ScenePipeline> _scenePipelines;
+    scene::RenderScene *_selectedScene{nullptr};
     std::unique_ptr<pipeline::DebugView> _debugView;
     float _cumulativeTime{0.F};
     float _frameTime{0.F};

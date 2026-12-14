@@ -205,7 +205,7 @@ public:
      * @zh 是否启用全局雾效
      * @en Enable global fog
      */
-    void setEnabled(bool val) const;
+    void setEnabled(bool val);
     inline bool isEnabled() const { return _isEnabled; }
 
     /**
